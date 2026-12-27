@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGemini, parseJsonClean } from "@/server/gemini";
+import { callGemini, MissingApiKeyError, parseJsonClean } from "@/server/gemini";
 import { checkRateLimit } from "@/server/rateLimit";
 import type {
   ExplanationLanguage,
@@ -66,6 +66,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const userApiKey = req.headers.get("x-gemini-api-key") || "";
+  const userModel = req.headers.get("x-gemini-model") || undefined;
+
   const langGuide =
     LANGUAGE_INSTRUCTION[body.language] ?? LANGUAGE_INSTRUCTION.english;
 
@@ -80,6 +83,8 @@ export async function POST(req: NextRequest) {
         .join("\n\n");
 
       const raw = await callGemini({
+        apiKey: userApiKey,
+        model: userModel,
         systemInstruction: `You are a clinical pharmacology assistant helping everyday patients understand medicine safety.
 ${langGuide}
 Avoid scary or overly technical jargon. Be accurate, conservative, and never tell the user to stop a prescribed medicine without consulting their doctor.
@@ -133,6 +138,8 @@ Return ONLY valid JSON with exact keys:
         .join("\n\n");
 
       const answer = await callGemini({
+        apiKey: userApiKey,
+        model: userModel,
         systemInstruction: `You are a helpful, cautious medicine-safety assistant. ${langGuide}
 Answer the patient's question simply and clearly based on their medicine list. Always remind them to confirm changes with a licensed doctor or pharmacist.`,
         parts: [{ text: prompt }],
@@ -147,9 +154,7 @@ Answer the patient's question simply and clearly based on their medicine list. A
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Unexpected server error.";
-    const status = message.includes("GEMINI_API_KEY is not configured")
-      ? 500
-      : 502;
+    const status = err instanceof MissingApiKeyError ? 401 : 502;
     return NextResponse.json({ error: message }, { status });
   }
 }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGemini, parseJsonClean } from "@/server/gemini";
+import { callGemini, MissingApiKeyError, parseJsonClean } from "@/server/gemini";
 import { checkRateLimit } from "@/server/rateLimit";
 import type { ScanPrescriptionResponse } from "@/types/medsafe";
 
@@ -55,7 +55,12 @@ export async function POST(req: NextRequest) {
 
     const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
 
+    const userApiKey = req.headers.get("x-gemini-api-key") || "";
+    const userModel = req.headers.get("x-gemini-model") || undefined;
+
     const raw = await callGemini({
+      apiKey: userApiKey,
+      model: userModel,
       systemInstruction: `You are a careful medical prescription OCR extractor.
 Read the uploaded image (prescription, pill strip, or medicine bottle label) and extract all visible medicine/drug names (include strength/dosage if legible, e.g. "Metformin 500mg").
 Return ONLY valid JSON with exact keys:
@@ -99,9 +104,7 @@ Return ONLY valid JSON with exact keys:
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to scan prescription.";
-    const status = message.includes("GEMINI_API_KEY is not configured")
-      ? 500
-      : 502;
+    const status = err instanceof MissingApiKeyError ? 401 : 502;
     return NextResponse.json({ error: message }, { status });
   }
 }
